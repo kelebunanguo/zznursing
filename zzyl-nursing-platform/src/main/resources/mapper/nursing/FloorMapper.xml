@@ -89,4 +89,30 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         group by f.id
         order by code, create_time desc
     </select>
+
+
+
+    <resultMap id="TreeVoResultMap" type="com.zzyl.nursing.vo.TreeVo">
+        <id column="fid" property="value"></id>
+        <result column="name" property="label"></result>
+        <collection property="children" ofType="com.zzyl.nursing.vo.TreeVo">
+            <id column="rid" property="value"></id>
+            <result column="code" property="label"></result>
+            <collection property="children" ofType="com.zzyl.nursing.vo.TreeVo">
+                <id column="bid" property="value"></id>
+                <result column="bed_number" property="label"></result>
+            </collection>
+        </collection>
+    </resultMap>
+
+    <select id="getRoomAndBedByBedStatus" resultMap="TreeVoResultMap">
+        select f.id fid, f.name, r.id rid, r.code, b.id bid, b.bed_number
+        from floor f
+                 left join room r on r.floor_id = f.id
+                 left join bed b on b.room_id = r.id
+        where b.bed_status = #{status}
+        order by f.id, r.id, b.id
+    </select>
+
+
 </mapper>

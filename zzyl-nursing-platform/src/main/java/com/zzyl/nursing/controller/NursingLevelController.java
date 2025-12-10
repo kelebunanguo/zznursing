@@ -114,4 +114,13 @@ public class NursingLevelController extends BaseController
     {
         return toAjax(nursingLevelService.deleteNursingLevelByIds(ids));
     }
+
+    @ApiOperation("获取启用的护理等级列表")
+    @GetMapping("/all")
+    public R<List<NursingLevel>> getAllNursingLevel()
+    {
+    	NursingLevel nursingLevel = new NursingLevel();
+    	nursingLevel.setStatus(1);
+    	return R.ok(nursingLevelService.selectNursingLevelList(nursingLevel));
+    }
 }
