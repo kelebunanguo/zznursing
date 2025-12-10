@@ -136,7 +136,7 @@ xss:
 aliyun:
   oss:
     endpoint: https://oss-cn-beijing.aliyuncs.com
-    bucketName: zznursing
+    bucketName: zznursing-zyl
 
 dept:
   nursingId: 201
