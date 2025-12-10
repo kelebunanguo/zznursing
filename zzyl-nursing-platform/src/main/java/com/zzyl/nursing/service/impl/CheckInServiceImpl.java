@@ -1,24 +1,33 @@
 package com.zzyl.nursing.service.impl;
 
-import java.time.LocalDateTime;
-import java.util.Arrays;
-import java.util.List;
-
 import com.alibaba.fastjson2.JSON;
+import com.alibaba.fastjson2.TypeReference;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.ObjectUtils;
+import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.zzyl.common.exception.base.BaseException;
 import com.zzyl.common.utils.CodeGenerator;
+import com.zzyl.common.utils.StringUtils;
 import com.zzyl.common.utils.bean.BeanUtils;
 import com.zzyl.nursing.domain.*;
 import com.zzyl.nursing.dto.CheckInApplyDto;
 import com.zzyl.nursing.dto.CheckInElderDto;
+import com.zzyl.nursing.dto.ElderFamilyDto;
 import com.zzyl.nursing.mapper.*;
+import com.zzyl.nursing.service.ICheckInService;
+import com.zzyl.nursing.vo.*;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import com.zzyl.nursing.service.ICheckInService;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.Period;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * 入住Service业务层处理
@@ -26,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
  * @author alexis
  * @date 2025-12-10
  */
+@Slf4j
 @Service
 public class CheckInServiceImpl extends ServiceImpl<CheckInMapper, CheckIn> implements ICheckInService
 {
@@ -238,5 +248,110 @@ public class CheckInServiceImpl extends ServiceImpl<CheckInMapper, CheckIn> impl
             elderMapper.insert(elder);
         }
         return elder;
+    }
+
+    /**
+     * 入住详情
+     *
+     * @param id
+     * @return
+     */
+    @Override
+    public CheckInDetailVo detail(Long id) {
+        //创建一个空的详情对象
+        CheckInDetailVo detailVo = new CheckInDetailVo();
+
+        CheckIn checkIn = this.getById(id);
+        if (checkIn == null) {
+            throw new BaseException("入住记录不存在，id=" + id);
+        }
+
+        // 老人信息 + 年龄
+        Elder elder = elderMapper.selectById(checkIn.getElderId());
+        if (elder == null) {
+            throw new BaseException("老人信息不存在");
+        }
+        CheckInElderVo elderVo = new CheckInElderVo();
+        BeanUtils.copyProperties(elder, elderVo);
+
+        if (elder.getBirthday() != null) {
+            String birthdayStr = elder.getBirthday().toString();
+            elderVo.setBirthday(birthdayStr);
+            elderVo.setAge(calculateAge(birthdayStr));  // 传入 String，最安全
+        }
+        detailVo.setCheckInElderVo(elderVo);
+
+        // 家属信息
+        List<ElderFamilyVo> familyList = new ArrayList<>();
+        if (StringUtils.isNotBlank(checkIn.getRemark())) {
+            try {
+                List<ElderFamilyDto> dtoList = JSON.parseObject(checkIn.getRemark(),
+                        new TypeReference<List<ElderFamilyDto>>() {});
+                if (dtoList != null && !dtoList.isEmpty()) {
+                    familyList = dtoList.stream().map(dto -> {
+                        ElderFamilyVo vo = new ElderFamilyVo();
+                        vo.setName(dto.getName());
+                        vo.setPhone(dto.getPhone());
+                        vo.setKinship(dto.getKinship());
+                        return vo;
+                    }).collect(Collectors.toList());
+                }
+            } catch (Exception e) {
+                log.warn("解析家属信息失败，checkInId: {}，remark: {}", id, checkIn.getRemark());
+            }
+        }
+        detailVo.setElderFamilyVoList(familyList);
+
+        // 入住配置
+        CheckInConfig config = checkInConfigMapper.selectOne(
+                new LambdaQueryWrapper<CheckInConfig>()
+                        .eq(CheckInConfig::getCheckInId, id)
+                        .orderByDesc(CheckInConfig::getCreateTime)
+                        .last("LIMIT 1"));
+        if (config != null) {
+            CheckInConfigVo configVo = new CheckInConfigVo();
+            BeanUtils.copyProperties(config, configVo);
+            configVo.setStartDate(config.getFeeStartDate());
+            configVo.setEndDate(config.getFeeEndDate());
+            configVo.setBedNumber(checkIn.getBedNumber());
+            configVo.setNursingLevelName(checkIn.getNursingLevelName());
+            detailVo.setCheckInConfigVo(configVo);
+        }
+
+        // 合同
+        Contract contract = contractMapper.selectOne(
+                new LambdaQueryWrapper<Contract>()
+                        .eq(Contract::getElderId, checkIn.getElderId())
+                        .orderByDesc(Contract::getCreateTime)
+                        .last("LIMIT 1"));
+        detailVo.setContract(contract);
+
+        return detailVo;
+    }
+
+    /**
+     * 计算年龄
+     */
+    private Integer calculateAge(Object birthday) {
+        if (birthday == null) return null;
+
+        LocalDate birthDate = null;
+        try {
+            if (birthday instanceof String) {
+                String str = (String) birthday;
+                if (StringUtils.isNotBlank(str)) {
+                    birthDate = LocalDate.parse(str.trim());
+                }
+            } else if (birthday instanceof LocalDate) {
+                birthDate = (LocalDate) birthday;
+            }
+
+            if (birthDate != null) {
+                return Period.between(birthDate, LocalDate.now()).getYears();
+            }
+        } catch (Exception e) {
+            log.warn("生日格式错误，无法计算年龄: {}", birthday);
+        }
+        return null;
     }
 }
