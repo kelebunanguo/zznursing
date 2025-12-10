@@ -4,6 +4,7 @@ import java.util.List;
 import javax.servlet.http.HttpServletResponse;
 
 import com.zzyl.common.core.domain.R;
+import com.zzyl.nursing.dto.CheckInApplyDto;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
 import io.swagger.annotations.ApiParam;
@@ -112,5 +113,13 @@ public class CheckInController extends BaseController
     public AjaxResult remove(@PathVariable @ApiParam("要删除的入住ID") Long[] ids)
     {
         return toAjax(checkInService.deleteCheckInByIds(ids));
+    }
+
+    @ApiOperation("申请入住")
+    @PostMapping("/apply")
+    public AjaxResult apply(@RequestBody CheckInApplyDto dto)
+    {
+        checkInService.apply(dto);
+        return AjaxResult.success();
     }
 }
