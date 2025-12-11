@@ -1,5 +1,6 @@
 package com.zzyl.nursing.service.impl;
 
+import cn.hutool.core.util.IdcardUtil;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.TypeReference;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -259,99 +260,38 @@ public class CheckInServiceImpl extends ServiceImpl<CheckInMapper, CheckIn> impl
     @Override
     public CheckInDetailVo detail(Long id) {
         //创建一个空的详情对象
-        CheckInDetailVo detailVo = new CheckInDetailVo();
+        CheckInDetailVo checkInDetailVo = new CheckInDetailVo();
+        //1.设置入住配置响应信息
+        CheckInConfigVo checkInConfigVo = new CheckInConfigVo();
+        CheckIn checkIn = checkInMapper.selectCheckInById(id);
+        BeanUtils.copyProperties(checkIn, checkInConfigVo);
 
-        CheckIn checkIn = this.getById(id);
-        if (checkIn == null) {
-            throw new BaseException("入住记录不存在，id=" + id);
-        }
+        CheckInConfig checkInConfig = checkInConfigMapper.selectOne(new LambdaQueryWrapper<CheckInConfig>().eq(CheckInConfig::getCheckInId, id));
+        BeanUtils.copyProperties(checkInConfig, checkInConfigVo);
 
-        // 老人信息 + 年龄
-        Elder elder = elderMapper.selectById(checkIn.getElderId());
-        if (elder == null) {
-            throw new BaseException("老人信息不存在");
-        }
-        CheckInElderVo elderVo = new CheckInElderVo();
-        BeanUtils.copyProperties(elder, elderVo);
+        checkInDetailVo.setCheckInConfigVo(checkInConfigVo);
 
-        if (elder.getBirthday() != null) {
-            String birthdayStr = elder.getBirthday().toString();
-            elderVo.setBirthday(birthdayStr);
-            elderVo.setAge(calculateAge(birthdayStr));  // 传入 String，最安全
-        }
-        detailVo.setCheckInElderVo(elderVo);
+        //2.设置老人响应信息
+        CheckInElderVo checkInElderVo = new CheckInElderVo();
+        //获取老人ID
+        Long elderId = checkIn.getElderId();
+        Elder elder = elderMapper.selectById(elderId);
+        BeanUtils.copyProperties(elder, checkInElderVo);
+        //从身份证号中获取老人的年龄
+        checkInElderVo.setAge(IdcardUtil.getAgeByIdCard(elder.getIdCardNo()));
+        checkInDetailVo.setCheckInElderVo(checkInElderVo);
 
-        // 家属信息
-        List<ElderFamilyVo> familyList = new ArrayList<>();
-        if (StringUtils.isNotBlank(checkIn.getRemark())) {
-            try {
-                List<ElderFamilyDto> dtoList = JSON.parseObject(checkIn.getRemark(),
-                        new TypeReference<List<ElderFamilyDto>>() {});
-                if (dtoList != null && !dtoList.isEmpty()) {
-                    familyList = dtoList.stream().map(dto -> {
-                        ElderFamilyVo vo = new ElderFamilyVo();
-                        vo.setName(dto.getName());
-                        vo.setPhone(dto.getPhone());
-                        vo.setKinship(dto.getKinship());
-                        return vo;
-                    }).collect(Collectors.toList());
-                }
-            } catch (Exception e) {
-                log.warn("解析家属信息失败，checkInId: {}，remark: {}", id, checkIn.getRemark());
-            }
-        }
-        detailVo.setElderFamilyVoList(familyList);
+        //3.设置家属响应信息
+        String remark = checkIn.getRemark();
+        List<ElderFamilyVo> elderFamilyVos = JSON.parseArray(remark, ElderFamilyVo.class);
+        checkInDetailVo.setElderFamilyVoList(elderFamilyVos);
 
-        // 入住配置
-        CheckInConfig config = checkInConfigMapper.selectOne(
-                new LambdaQueryWrapper<CheckInConfig>()
-                        .eq(CheckInConfig::getCheckInId, id)
-                        .orderByDesc(CheckInConfig::getCreateTime)
-                        .last("LIMIT 1"));
-        if (config != null) {
-            CheckInConfigVo configVo = new CheckInConfigVo();
-            BeanUtils.copyProperties(config, configVo);
-            configVo.setStartDate(config.getFeeStartDate());
-            configVo.setEndDate(config.getFeeEndDate());
-            configVo.setBedNumber(checkIn.getBedNumber());
-            configVo.setNursingLevelName(checkIn.getNursingLevelName());
-            detailVo.setCheckInConfigVo(configVo);
-        }
+        //4.设置签约办理响应信息
+        Contract contract = contractMapper.selectOne(new LambdaQueryWrapper<Contract>().eq(Contract::getElderId, elderId));
+        checkInDetailVo.setContract(contract);
 
-        // 合同
-        Contract contract = contractMapper.selectOne(
-                new LambdaQueryWrapper<Contract>()
-                        .eq(Contract::getElderId, checkIn.getElderId())
-                        .orderByDesc(Contract::getCreateTime)
-                        .last("LIMIT 1"));
-        detailVo.setContract(contract);
+        //5.返回结果
+        return checkInDetailVo;
 
-        return detailVo;
-    }
-
-    /**
-     * 计算年龄
-     */
-    private Integer calculateAge(Object birthday) {
-        if (birthday == null) return null;
-
-        LocalDate birthDate = null;
-        try {
-            if (birthday instanceof String) {
-                String str = (String) birthday;
-                if (StringUtils.isNotBlank(str)) {
-                    birthDate = LocalDate.parse(str.trim());
-                }
-            } else if (birthday instanceof LocalDate) {
-                birthDate = (LocalDate) birthday;
-            }
-
-            if (birthDate != null) {
-                return Period.between(birthDate, LocalDate.now()).getYears();
-            }
-        } catch (Exception e) {
-            log.warn("生日格式错误，无法计算年龄: {}", birthday);
-        }
-        return null;
     }
 }
